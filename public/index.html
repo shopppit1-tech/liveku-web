@@ -5,7 +5,10 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:system-ui,sans-serif;background:#0b0b10;color:#fff;max-width:480px;margin:auto;padding:16px 16px 40px}
 h1{font-size:26px;margin:6px 0 14px}h1 span{color:#ff3b30}
-.preview{position:relative;border-radius:20px;overflow:hidden;background:linear-gradient(160deg,#134e4a,#0f766e 45%,#164e63);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;font-size:64px}
+.preview{position:relative;border-radius:20px;overflow:hidden;background:#000;aspect-ratio:16/9}
+.preview video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+.pname{position:absolute;left:12px;bottom:44px;right:12px;font-size:14px;font-weight:700;text-shadow:0 1px 4px #000;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{z-index:2}
 .badge{position:absolute;top:12px;left:12px;background:#333;color:#fff;font-weight:800;padding:5px 12px;border-radius:8px;font-size:14px}
 .badge.on{background:#ff3b30}
 .vids{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
@@ -23,7 +26,7 @@ label.file{display:block;text-align:center;background:#17171f;border:1px dashed 
 </style></head><body>
 <div class="row"><h1>🔴 Live<span>Ku</span></h1><div id="gBtn"></div></div>
 <div id="user"></div>
-<div class="preview"><div class="badge" id="badge">MATI</div><span id="pIcon">🌿</span></div>
+<div class="preview"><div class="badge" id="badge">MATI</div><video id="pv" controls playsinline muted loop preload="metadata"></video><div class="pname" id="pName"></div></div>
 <div class="vids" id="vids"></div>
 <label class="file">📁 Unggah video<input id="up" type="file" accept="video/*" hidden></label>
 <button class="big" id="start">▶ MULAI LIVE</button>
@@ -42,6 +45,12 @@ const PRESETS=[{n:"Kolam",i:"🌿",f:"kolam-tropis.mp4"},{n:"Hujan",i:"🌧️",
 let sel=localStorage.getItem("liveku_video")||PRESETS[0].f;
 function server(){let s=($("server").value.trim()||localStorage.getItem("liveku_server")||DEFAULT_SERVER).replace(/\/$/,"");if(s.includes("us-pdx02.altare.global"))s=DEFAULT_SERVER;return s}
 let lastList=[];
+function preview(file){
+  const v=$("pv"),url=server()+"/videos/"+encodeURIComponent(file);
+  $("pName").textContent=file.replace(/\.[^.]+$/,"");
+  if(v.dataset.file!==file){v.dataset.file=file;v.src=url;v.load();v.play().catch(()=>{})}
+}
+$("pv").addEventListener("error",()=>{$("msg").textContent="Pratinjau belum bisa dimuat — video belum ada di server, unggah dulu"},true);
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function renderVids(list){
   if(Array.isArray(list))lastList=list;
@@ -49,7 +58,7 @@ function renderVids(list){
   const seen=new Set(uploaded.map(v=>v.f));
   const items=uploaded.concat(PRESETS.filter(v=>!seen.has(v.f)));
   $("vids").innerHTML=items.map(v=>`<button class="vid ${v.f===sel?"sel":""}" data-f="${esc(v.f)}" data-i="${esc(v.i)}">${v.i}<small>${esc(v.n)}</small></button>`).join("");
-  document.querySelectorAll(".vid").forEach(b=>b.onclick=()=>{sel=b.dataset.f;$("pIcon").textContent=b.dataset.i;localStorage.setItem("liveku_video",sel);renderVids()});
+  document.querySelectorAll(".vid").forEach(b=>b.onclick=()=>{sel=b.dataset.f;localStorage.setItem("liveku_video",sel);preview(sel);renderVids()});
 }
 async function status(){
   $("server").value=server();localStorage.setItem("liveku_server",server());
@@ -75,7 +84,7 @@ $("up").onchange=async e=>{
   try{
     const r=await fetch(server()+"/api/upload?name="+encodeURIComponent(f.name),{method:"POST",body:f});
     const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Unggah gagal");
-    sel=j.name||f.name;localStorage.setItem("liveku_video",sel);localStorage.setItem("liveku_last_upload",sel);$("pIcon").textContent="🎬";
+    sel=j.name||f.name;localStorage.setItem("liveku_video",sel);localStorage.setItem("liveku_last_upload",sel);preview(sel);
     lastList=[{name:sel,mtime:Date.now()}].concat((lastList||[]).filter(v=>v.name!==sel));
     renderVids();$("msg").textContent="Video masuk paling atas ✅";await status();
   }catch(err){$("msg").textContent="Unggah gagal: "+err.message}
@@ -97,5 +106,5 @@ function initGoogle(){
 }
 $("gClient").onchange=()=>{localStorage.setItem("liveku_gclient",$("gClient").value.trim());initGoogle()};
 $("server").value=server();localStorage.setItem("liveku_server",server());
-renderVids();status();initGoogle();setInterval(status,15000);
+renderVids();preview(sel);status();initGoogle();setInterval(status,15000);
 </script></body></html>

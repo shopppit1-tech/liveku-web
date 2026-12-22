@@ -50,7 +50,7 @@ function stopLive(silent) {
   if (ff) { try { ff.kill("SIGTERM"); } catch {} ff = null; }
   if (!silent) { state.live = false; streamKey = ""; save(); }
 }
-const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".json": "application/json" };
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".json": "application/json", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska" };
 function json(res, code, obj) { res.writeHead(code, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" }); res.end(JSON.stringify(obj)); }
 
 http.createServer((req, res) => {
@@ -68,6 +68,27 @@ http.createServer((req, res) => {
     const name = path.basename(u.searchParams.get("name") || ("video-" + Date.now() + ".mp4")).replace(/[^\w.\- ]/g, "_");
     const out = fs.createWriteStream(path.join(VIDEOS, name));
     req.pipe(out); out.on("finish", () => json(res, 200, { ok: true, name })); return;
+  }
+  // Pratinjau video: GET/HEAD /videos/<nama> dengan dukungan Range (seek di pemutar)
+  if (u.pathname.startsWith("/videos/") && (req.method === "GET" || req.method === "HEAD")) {
+    const name = path.basename(decodeURIComponent(u.pathname.slice(8)));
+    const fp = path.join(VIDEOS, name);
+    if (!fs.existsSync(fp) || !fs.statSync(fp).isFile()) { res.writeHead(404, {"Access-Control-Allow-Origin":"*"}); return res.end("Video tidak ditemukan"); }
+    const size = fs.statSync(fp).size;
+    const type = MIME[path.extname(fp).toLowerCase()] || "application/octet-stream";
+    const head = { "Content-Type": type, "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600" };
+    const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || "");
+    if (m && (m[1] || m[2])) {
+      let start = m[1] ? parseInt(m[1]) : Math.max(0, size - parseInt(m[2]));
+      let end = m[1] && m[2] ? Math.min(parseInt(m[2]), size - 1) : size - 1;
+      if (start > end || start >= size) { res.writeHead(416, { ...head, "Content-Range": "bytes */" + size }); return res.end(); }
+      res.writeHead(206, { ...head, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": end - start + 1 });
+      if (req.method === "HEAD") return res.end();
+      return fs.createReadStream(fp, { start, end }).pipe(res);
+    }
+    res.writeHead(200, { ...head, "Content-Length": size });
+    if (req.method === "HEAD") return res.end();
+    return fs.createReadStream(fp).pipe(res);
   }
   let f = u.pathname === "/" ? "/index.html" : u.pathname;
   const fp = path.join(__dirname, "public", path.normalize(f));
