@@ -20,7 +20,8 @@ let streamKey = ""; // hanya di memori server, tidak pernah dikirim balik / dita
 function save() { fs.writeFileSync(STATE_FILE, JSON.stringify({ live: state.live, video: state.video, title: state.title, startedAt: state.startedAt })); }
 function listVideos() {
   return fs.readdirSync(VIDEOS).filter(f => /\.(mp4|mkv|webm|mov)$/i.test(f))
-    .map(f => ({ name: f, size: fs.statSync(path.join(VIDEOS, f)).size }));
+    .map(f => { const st = fs.statSync(path.join(VIDEOS, f)); return { name: f, size: st.size, mtime: st.mtimeMs }; })
+    .sort((a, b) => b.mtime - a.mtime); // unggahan terbaru paling atas
 }
 function startLive(video, key, title) {
   stopLive(true);

@@ -8,8 +8,8 @@ h1{font-size:26px;margin:6px 0 14px}h1 span{color:#ff3b30}
 .preview{position:relative;border-radius:20px;overflow:hidden;background:linear-gradient(160deg,#134e4a,#0f766e 45%,#164e63);aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;font-size:64px}
 .badge{position:absolute;top:12px;left:12px;background:#333;color:#fff;font-weight:800;padding:5px 12px;border-radius:8px;font-size:14px}
 .badge.on{background:#ff3b30}
-.vids{display:flex;gap:10px;margin:16px 0}
-.vid{flex:1;border:2px solid #2a2a35;background:#17171f;border-radius:16px;padding:14px 6px;text-align:center;font-size:30px;cursor:pointer;color:#fff}
+.vids{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.vid{min-width:0;border:2px solid #2a2a35;background:#17171f;border-radius:16px;padding:14px 6px;text-align:center;font-size:30px;cursor:pointer;color:#fff}
 .vid small{display:block;font-size:12px;margin-top:6px;color:#ccc}
 .vid.sel{border-color:#ff3b30;background:#241318}
 button.big{width:100%;border:0;border-radius:18px;padding:20px;font-size:22px;font-weight:900;cursor:pointer;margin-top:10px}
@@ -25,6 +25,7 @@ label.file{display:block;text-align:center;background:#17171f;border:1px dashed 
 <div id="user"></div>
 <div class="preview"><div class="badge" id="badge">MATI</div><span id="pIcon">🌿</span></div>
 <div class="vids" id="vids"></div>
+<label class="file">📁 Unggah video<input id="up" type="file" accept="video/*" hidden></label>
 <button class="big" id="start">▶ MULAI LIVE</button>
 <button class="big" id="stop">■ STOP</button>
 <div id="msg"></div>
@@ -32,28 +33,32 @@ label.file{display:block;text-align:center;background:#17171f;border:1px dashed 
 <input id="server" placeholder="Alamat server Altare (https://…)" autocomplete="off">
 <input id="key" type="password" placeholder="Kunci stream YouTube" autocomplete="off">
 <input id="gClient" placeholder="Google Client ID" autocomplete="off">
-<label class="file">📁 Unggah video<input id="up" type="file" accept="video/*" hidden></label>
 </details>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 const $=id=>document.getElementById(id);
+const DEFAULT_SERVER="https://liveku.go.altare.global";
 const PRESETS=[{n:"Kolam",i:"🌿",f:"kolam-tropis.mp4"},{n:"Hujan",i:"🌧️",f:"hujan.mp4"},{n:"Musik",i:"🎵",f:"musik.mp4"}];
 let sel=localStorage.getItem("liveku_video")||PRESETS[0].f;
-function server(){return ($("server").value.trim()||localStorage.getItem("liveku_server")||"").replace(/\/$/,"")}
+function server(){let s=($("server").value.trim()||localStorage.getItem("liveku_server")||DEFAULT_SERVER).replace(/\/$/,"");if(s.includes("us-pdx02.altare.global"))s=DEFAULT_SERVER;return s}
+let lastList=[];
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function renderVids(list){
-  const items=list&&list.length?list.map(v=>({n:v.name.replace(/\.[^.]+$/,"").slice(0,12),i:"🎬",f:v.name})):PRESETS;
-  $("vids").innerHTML=items.map(v=>`<button class="vid ${v.f===sel?"sel":""}" data-f="${v.f}" data-i="${v.i}">${v.i}<small>${v.n}</small></button>`).join("");
-  document.querySelectorAll(".vid").forEach(b=>b.onclick=()=>{sel=b.dataset.f;$("pIcon").textContent=b.dataset.i;localStorage.setItem("liveku_video",sel);renderVids(list)});
+  if(Array.isArray(list))lastList=list;
+  const uploaded=(lastList||[]).slice().sort((a,b)=>(b.mtime||0)-(a.mtime||0)).map(v=>({n:v.name.replace(/\.[^.]+$/,"").slice(0,18),i:"🎬",f:v.name}));
+  const seen=new Set(uploaded.map(v=>v.f));
+  const items=uploaded.concat(PRESETS.filter(v=>!seen.has(v.f)));
+  $("vids").innerHTML=items.map(v=>`<button class="vid ${v.f===sel?"sel":""}" data-f="${esc(v.f)}" data-i="${esc(v.i)}">${v.i}<small>${esc(v.n)}</small></button>`).join("");
+  document.querySelectorAll(".vid").forEach(b=>b.onclick=()=>{sel=b.dataset.f;$("pIcon").textContent=b.dataset.i;localStorage.setItem("liveku_video",sel);renderVids()});
 }
 async function status(){
-  if(!server()){renderVids();return}
+  $("server").value=server();localStorage.setItem("liveku_server",server());
   try{const r=await fetch(server()+"/api/status");const j=await r.json();
     $("badge").textContent=j.live?"● LIVE":"MATI";$("badge").className="badge"+(j.live?" on":"");
     renderVids(j.videos);
   }catch(e){renderVids()}
 }
 $("start").onclick=async()=>{
-  if(!server()){$("msg").textContent="Isi alamat server Altare di Pengaturan dulu";return}
   const key=$("key").value.trim()||localStorage.getItem("liveku_key")||"";
   if(!key){$("msg").textContent="Isi kunci stream di Pengaturan dulu";return}
   localStorage.setItem("liveku_server",server());localStorage.setItem("liveku_key",key);
@@ -63,12 +68,18 @@ $("start").onclick=async()=>{
   }catch(e){$("msg").textContent="Server tidak terjangkau"}
   status();
 };
-$("stop").onclick=async()=>{if(!server())return;await fetch(server()+"/api/stop",{method:"POST"}).catch(()=>{});$("msg").textContent="Live berhenti";status()};
+$("stop").onclick=async()=>{await fetch(server()+"/api/stop",{method:"POST"}).catch(()=>{});$("msg").textContent="Live berhenti";status()};
 $("up").onchange=async e=>{
-  const f=e.target.files[0];if(!f||!server())return;
-  $("msg").textContent="Mengunggah video ke storage server…";
-  await fetch(server()+"/api/upload?name="+encodeURIComponent(f.name),{method:"POST",body:f});
-  sel=f.name;$("msg").textContent="Video tersimpan di server ✅";status();
+  const f=e.target.files[0];if(!f)return;
+  $("msg").textContent="Mengunggah video…";
+  try{
+    const r=await fetch(server()+"/api/upload?name="+encodeURIComponent(f.name),{method:"POST",body:f});
+    const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Unggah gagal");
+    sel=j.name||f.name;localStorage.setItem("liveku_video",sel);$("pIcon").textContent="🎬";
+    lastList=[{name:sel,mtime:Date.now()}].concat((lastList||[]).filter(v=>v.name!==sel));
+    renderVids();$("msg").textContent="Video masuk paling atas ✅";await status();
+  }catch(err){$("msg").textContent="Unggah gagal: "+err.message}
+  e.target.value="";
 };
 // Login Google (akun yang sudah ada, sesi tetap)
 function initGoogle(){
@@ -85,6 +96,6 @@ function initGoogle(){
   google.accounts.id.prompt();
 }
 $("gClient").onchange=()=>{localStorage.setItem("liveku_gclient",$("gClient").value.trim());initGoogle()};
-$("server").value=localStorage.getItem("liveku_server")||"";
+$("server").value=server();localStorage.setItem("liveku_server",server());
 renderVids();status();initGoogle();setInterval(status,15000);
 </script></body></html>
