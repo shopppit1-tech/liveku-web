@@ -31,7 +31,7 @@ async function startLive(video, key, title) {
   streamKey = key;
   const rtmp = "rtmp://a.rtmp.youtube.com/live2/" + key;
   ff = spawn("ffmpeg", ["-re", "-stream_loop", "-1", "-i", file,
-    "-c:v", "libx264", "-preset", "veryfast", "-b:v", "4500k", "-maxrate", "4500k", "-bufsize", "9000k",
+    "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "veryfast", "-b:v", "4500k", "-maxrate", "4500k", "-bufsize", "9000k",
     "-pix_fmt", "yuv420p", "-r", "30", "-g", "60", "-keyint_min", "60", "-sc_threshold", "0", "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
     "-f", "flv", rtmp], { stdio: ["pipe", "ignore", "pipe"] });
   let err = "";

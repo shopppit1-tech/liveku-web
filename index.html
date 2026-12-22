@@ -64,7 +64,7 @@ async function status(){
   $("server").value=server();localStorage.setItem("liveku_server",server());
   try{const r=await fetch(server()+"/api/status");const j=await r.json();
     $("badge").textContent=j.stopping?"MENYIMPAN…":(j.live?"● LIVE":"MATI");$("badge").className="badge"+(j.live?" on":"");
-    renderVids(j.videos);
+    if(j.live&&j.video&&j.video!==sel){sel=j.video;localStorage.setItem("liveku_video",sel);preview(sel)}renderVids(j.videos);
   }catch(e){renderVids()}
 }
 $("start").onclick=async()=>{
