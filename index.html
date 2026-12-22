@@ -45,7 +45,7 @@ let lastList=[];
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function renderVids(list){
   if(Array.isArray(list))lastList=list;
-  const uploaded=(lastList||[]).slice().sort((a,b)=>(b.mtime||0)-(a.mtime||0)).map(v=>({n:v.name.replace(/\.[^.]+$/,"").slice(0,18),i:"🎬",f:v.name}));
+  const pin=localStorage.getItem("liveku_last_upload")||"";const uploaded=(lastList||[]).slice().sort((a,b)=>((b.name===pin)-(a.name===pin))||((b.mtime||0)-(a.mtime||0))).map(v=>({n:v.name.replace(/\.[^.]+$/,"").slice(0,18),i:"🎬",f:v.name}));
   const seen=new Set(uploaded.map(v=>v.f));
   const items=uploaded.concat(PRESETS.filter(v=>!seen.has(v.f)));
   $("vids").innerHTML=items.map(v=>`<button class="vid ${v.f===sel?"sel":""}" data-f="${esc(v.f)}" data-i="${esc(v.i)}">${v.i}<small>${esc(v.n)}</small></button>`).join("");
@@ -75,7 +75,7 @@ $("up").onchange=async e=>{
   try{
     const r=await fetch(server()+"/api/upload?name="+encodeURIComponent(f.name),{method:"POST",body:f});
     const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Unggah gagal");
-    sel=j.name||f.name;localStorage.setItem("liveku_video",sel);$("pIcon").textContent="🎬";
+    sel=j.name||f.name;localStorage.setItem("liveku_video",sel);localStorage.setItem("liveku_last_upload",sel);$("pIcon").textContent="🎬";
     lastList=[{name:sel,mtime:Date.now()}].concat((lastList||[]).filter(v=>v.name!==sel));
     renderVids();$("msg").textContent="Video masuk paling atas ✅";await status();
   }catch(err){$("msg").textContent="Unggah gagal: "+err.message}
