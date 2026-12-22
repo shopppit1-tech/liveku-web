@@ -63,7 +63,7 @@ function renderVids(list){
 async function status(){
   $("server").value=server();localStorage.setItem("liveku_server",server());
   try{const r=await fetch(server()+"/api/status");const j=await r.json();
-    $("badge").textContent=j.live?"● LIVE":"MATI";$("badge").className="badge"+(j.live?" on":"");
+    $("badge").textContent=j.stopping?"MENYIMPAN…":(j.live?"● LIVE":"MATI");$("badge").className="badge"+(j.live?" on":"");
     renderVids(j.videos);
   }catch(e){renderVids()}
 }
@@ -77,7 +77,7 @@ $("start").onclick=async()=>{
   }catch(e){$("msg").textContent="Server tidak terjangkau"}
   status();
 };
-$("stop").onclick=async()=>{await fetch(server()+"/api/stop",{method:"POST"}).catch(()=>{});$("msg").textContent="Live berhenti";status()};
+$("stop").onclick=async()=>{$("msg").textContent="Mengakhiri & menyimpan ke YouTube…";$("badge").textContent="MENYIMPAN…";try{const r=await fetch(server()+"/api/stop",{method:"POST"});const j=await r.json();$("msg").textContent=j.saved?"Live selesai — tersimpan & tayang di YouTube ✅":"Live berhenti"}catch(e){$("msg").textContent="Server tidak terjangkau"}status()};
 $("up").onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
   $("msg").textContent="Mengunggah video…";

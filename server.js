@@ -12,7 +12,7 @@ const VIDEOS = path.join(DATA, "videos");
 fs.mkdirSync(VIDEOS, { recursive: true });
 const STATE_FILE = path.join(DATA, "state.json");
 
-let state = { live: false, video: "", title: "", startedAt: 0, viewers: 0 };
+let state = { live: false, stopping: false, savedAt: 0, video: "", title: "", startedAt: 0, viewers: 0 };
 try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) }; } catch {}
 let ff = null;
 let streamKey = ""; // hanya di memori server, tidak pernah dikirim balik / ditampilkan
@@ -23,8 +23,8 @@ function listVideos() {
     .map(f => { const st = fs.statSync(path.join(VIDEOS, f)); return { name: f, size: st.size, mtime: st.mtimeMs }; })
     .sort((a, b) => b.mtime - a.mtime); // unggahan terbaru paling atas
 }
-function startLive(video, key, title) {
-  stopLive(true);
+async function startLive(video, key, title) {
+  await stopLive(true);
   const file = path.join(VIDEOS, path.basename(video));
   if (!fs.existsSync(file)) throw new Error("Video tidak ditemukan di storage server");
   if (!key) throw new Error("Kunci stream kosong");
@@ -32,23 +32,38 @@ function startLive(video, key, title) {
   const rtmp = "rtmp://a.rtmp.youtube.com/live2/" + key;
   ff = spawn("ffmpeg", ["-re", "-stream_loop", "-1", "-i", file,
     "-c:v", "libx264", "-preset", "veryfast", "-b:v", "4500k", "-maxrate", "4500k", "-bufsize", "9000k",
-    "-pix_fmt", "yuv420p", "-g", "60", "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
-    "-f", "flv", rtmp], { stdio: ["ignore", "ignore", "pipe"] });
+    "-pix_fmt", "yuv420p", "-r", "30", "-g", "60", "-keyint_min", "60", "-sc_threshold", "0", "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
+    "-f", "flv", rtmp], { stdio: ["pipe", "ignore", "pipe"] });
   let err = "";
   ff.stderr.on("data", d => { err = (err + d).slice(-2000); });
   ff.on("exit", code => {
     const wasLive = state.live;
     ff = null;
-    if (wasLive && code !== 0) { // sambung otomatis bila putus
+    if (wasLive && !state.stopping && code !== 0) { // sambung otomatis bila putus (bukan STOP)
       setTimeout(() => { if (state.live && streamKey) { try { startLive(state.video, streamKey, state.title); } catch {} } }, 5000);
     }
   });
-  state = { live: true, video: path.basename(video), title: title || "", startedAt: Date.now(), viewers: 0 };
+  state = { live: true, stopping: false, savedAt: 0, video: path.basename(video), title: title || "", startedAt: Date.now(), viewers: 0 };
   save();
 }
+// STOP rapi: kirim "q" ke ffmpeg agar aliran RTMP ditutup bersih dan
+// YouTube menyimpan live jadi video tayang (VOD), bukan hilang/terpotong.
 function stopLive(silent) {
-  if (ff) { try { ff.kill("SIGTERM"); } catch {} ff = null; }
-  if (!silent) { state.live = false; streamKey = ""; save(); }
+  return new Promise(resolve => {
+    const proc = ff; ff = null;
+    if (!silent) { state.stopping = true; }
+    const done = () => {
+      if (!silent) { state.live = false; state.stopping = false; state.savedAt = Date.now(); streamKey = ""; save(); }
+      resolve(true);
+    };
+    if (!proc || proc.exitCode !== null) return done();
+    let finished = false;
+    const finish = () => { if (!finished) { finished = true; done(); } };
+    proc.once("exit", finish);
+    try { proc.stdin.write("q\n"); proc.stdin.end(); } catch {}
+    setTimeout(() => { if (!finished) { try { proc.kill("SIGTERM"); } catch {} } }, 10000);
+    setTimeout(() => { if (!finished) { try { proc.kill("SIGKILL"); } catch {} finish(); } }, 15000);
+  });
 }
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".json": "application/json", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska" };
 function json(res, code, obj) { res.writeHead(code, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" }); res.end(JSON.stringify(obj)); }
@@ -56,14 +71,14 @@ function json(res, code, obj) { res.writeHead(code, { "Content-Type": "applicati
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   if (req.method === "OPTIONS") return json(res, 200, {});
-  if (u.pathname === "/api/status") return json(res, 200, { live: state.live && !!ff, video: state.video, title: state.title, startedAt: state.startedAt, videos: listVideos() });
+  if (u.pathname === "/api/status") return json(res, 200, { live: state.live && !!ff, stopping: !!state.stopping, savedAt: state.savedAt || 0, video: state.video, title: state.title, startedAt: state.startedAt, videos: listVideos() });
   if (u.pathname === "/api/start" && req.method === "POST") {
-    let b = ""; req.on("data", d => b += d); req.on("end", () => {
-      try { const j = JSON.parse(b); startLive(j.video, j.key, j.title); json(res, 200, { ok: true }); }
+    let b = ""; req.on("data", d => b += d); req.on("end", async () => {
+      try { const j = JSON.parse(b); await startLive(j.video, j.key, j.title); json(res, 200, { ok: true }); }
       catch (e) { json(res, 400, { ok: false, error: e.message }); }
     }); return;
   }
-  if (u.pathname === "/api/stop" && req.method === "POST") { stopLive(false); return json(res, 200, { ok: true }); }
+  if (u.pathname === "/api/stop" && req.method === "POST") { stopLive(false).then(() => json(res, 200, { ok: true, saved: true, message: "Live selesai, tersimpan dan tayang di YouTube" })); return; }
   if (u.pathname === "/api/upload" && req.method === "POST") {
     const name = path.basename(u.searchParams.get("name") || ("video-" + Date.now() + ".mp4")).replace(/[^\w.\- ]/g, "_");
     const out = fs.createWriteStream(path.join(VIDEOS, name));
